@@ -112,6 +112,52 @@ describe("BoardService.coverUrls", () => {
     expect(generateUrl).toHaveBeenCalledTimes(1);
     expect(permissions.assertPermission).not.toHaveBeenCalled();
   });
+
+  it("leaves archived covers out on a public board unless the caller is a board member", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ATTACHMENTS_BUCKET_NAME", "attachments");
+    vi.spyOn(boardRepo, "getCoverAccessByPublicId").mockResolvedValue({
+      ...board,
+      visibility: "public",
+    } as never);
+    const selectAttachments = vi
+      .spyOn(cardAttachmentRepo, "getSelectedCoverAttachmentsByBoardPublicId")
+      .mockResolvedValue([]);
+    const hasPermission = vi
+      .spyOn(permissions, "hasPermission")
+      .mockResolvedValue(true);
+    const hasBoardAccess = vi
+      .spyOn(permissions, "hasBoardAccess")
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const includeArchived = () =>
+      selectAttachments.mock.lastCall?.[1].includeArchived;
+
+    await service.coverUrls(input);
+    expect(includeArchived()).toBe(false);
+    expect(hasPermission).not.toHaveBeenCalled();
+
+    await service.coverUrls({ ...input, userId: "user_2" });
+    expect(includeArchived()).toBe(false);
+
+    await service.coverUrls({ ...input, userId: "user_1" });
+    expect(includeArchived()).toBe(true);
+    expect(hasBoardAccess).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps archived covers for members of a private board", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ATTACHMENTS_BUCKET_NAME", "attachments");
+    vi.spyOn(boardRepo, "getCoverAccessByPublicId").mockResolvedValue(
+      board as never,
+    );
+    const selectAttachments = vi
+      .spyOn(cardAttachmentRepo, "getSelectedCoverAttachmentsByBoardPublicId")
+      .mockResolvedValue([]);
+
+    await service.coverUrls({ ...input, userId: "user_1" });
+
+    expect(selectAttachments.mock.lastCall?.[1].includeArchived).toBe(true);
+    expect(permissions.assertBoardAccess).toHaveBeenCalled();
+  });
 });
 
 describe("BoardService.byId", () => {

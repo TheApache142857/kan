@@ -23,6 +23,8 @@ import {
   assertPermission,
   canSeeMemberEmails,
   filterBoardAssignable,
+  hasBoardAccess,
+  hasPermission,
   isWorkspaceAdmin,
   withoutEmails,
 } from "@kan/server/utils/permissions";
@@ -293,12 +295,24 @@ export class BoardService {
       boardRepo.getCoverAccessByPublicId(db, input.boardPublicId),
       "Board not found",
     );
-    if (board.visibility !== "public") {
+    const isPublic = board.visibility === "public";
+    if (!isPublic) {
       if (!input.userId)
         throw new UnauthorizedException("User not authenticated");
       await assertPermission(db, input.userId, board.workspaceId, "board:view");
       await assertBoardAccess(db, input.userId, board);
     }
+    // Archived cards leave the public board, so only board members get their covers.
+    const includeArchived =
+      !isPublic ||
+      (!!input.userId &&
+        (await hasPermission(
+          db,
+          input.userId,
+          board.workspaceId,
+          "board:view",
+        )) &&
+        (await hasBoardAccess(db, input.userId, board)));
 
     const attachmentPublicIds = [...new Set(input.attachmentPublicIds)];
     const widths = [...new Set(input.widths)];
@@ -311,6 +325,7 @@ export class BoardService {
       await cardAttachmentRepo.getSelectedCoverAttachmentsByBoardPublicId(db, {
         boardPublicId: input.boardPublicId,
         attachmentPublicIds,
+        includeArchived,
       });
     const selected = new Set(attachments.map(({ publicId }) => publicId));
 
