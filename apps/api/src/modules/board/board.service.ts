@@ -295,24 +295,17 @@ export class BoardService {
       boardRepo.getCoverAccessByPublicId(db, input.boardPublicId),
       "Board not found",
     );
-    const isPublic = board.visibility === "public";
-    if (!isPublic) {
+    if (board.visibility !== "public") {
       if (!input.userId)
         throw new UnauthorizedException("User not authenticated");
       await assertPermission(db, input.userId, board.workspaceId, "board:view");
       await assertBoardAccess(db, input.userId, board);
     }
-    // Archived cards leave the public board, so only board members get their covers.
+    // The cover of an archived card needs what opening that card needs.
     const includeArchived =
-      !isPublic ||
-      (!!input.userId &&
-        (await hasPermission(
-          db,
-          input.userId,
-          board.workspaceId,
-          "board:view",
-        )) &&
-        (await hasBoardAccess(db, input.userId, board)));
+      !!input.userId &&
+      (await hasPermission(db, input.userId, board.workspaceId, "card:view")) &&
+      (await hasBoardAccess(db, input.userId, board));
 
     const attachmentPublicIds = [...new Set(input.attachmentPublicIds)];
     const widths = [...new Set(input.widths)];
